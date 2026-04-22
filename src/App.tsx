@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { ArrowRight, ArrowUpRight, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CheckCircle2, Menu, X } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import { getFirestore, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import './index.css';
@@ -140,15 +140,51 @@ function useFadeUp(ref: React.RefObject<HTMLElement | null>) {
   }, [ref]);
 }
 
+/** Mobile layout breakpoint — matches venture list “preview” behavior */
+const MOBILE_VENTURE_MQ = '(max-width: 767px)';
+const MOBILE_VENTURE_PREVIEW_COUNT = 4;
+
+function useMatchMedia(query: string) {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(query).matches : false
+  );
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
+
 // ─── COMPONENTS ───────────────────────────────────────────────────────────────
 
 function Header() {
   const scrolled = useScrolled();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+
+  const closeMenu = () => setMenuOpen(false);
+
   return (
     <header className={`header${scrolled ? ' scrolled' : ''}`}>
       <div className="container">
         <div className="header-inner">
-          <a href="/" className="logo">
+          <a href="/" className="logo" onClick={closeMenu}>
             <div className="logo-icon">
               <div className="logo-inner">
                 <div className="logo-triangle" />
@@ -156,15 +192,41 @@ function Header() {
             </div>
             <span className="logo-text">caarya</span>
           </a>
-          <nav className="nav-links">
+          <nav className="nav-links" aria-label="Primary">
             <a href="#domains" className="nav-link">Domains</a>
             <a href="#venture-ideas" className="nav-link">Venture Ideas</a>
             <a href="#how-it-works" className="nav-link">How it Works</a>
-            <a href="#apply" className="btn-primary">
-              Apply Now <ArrowRight size={15} />
+            <a href="#apply" className="btn-primary nav-apply">
+              Apply Now <ArrowRight size={15} aria-hidden />
             </a>
           </nav>
+          <button
+            type="button"
+            className="nav-menu-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="mobile-nav"
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            {menuOpen ? <X size={22} strokeWidth={2} /> : <Menu size={22} strokeWidth={2} />}
+          </button>
         </div>
+      </div>
+      <div
+        id="mobile-nav"
+        className={`mobile-nav-backdrop${menuOpen ? ' open' : ''}`}
+        aria-hidden={!menuOpen}
+        onClick={closeMenu}
+      />
+      <div className={`mobile-nav-panel${menuOpen ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Menu">
+        <nav className="mobile-nav-links" onClick={closeMenu}>
+          <a href="#domains" className="mobile-nav-link">Domains</a>
+          <a href="#venture-ideas" className="mobile-nav-link">Venture Ideas</a>
+          <a href="#how-it-works" className="mobile-nav-link">How it Works</a>
+          <a href="#apply" className="btn-primary mobile-nav-apply">
+            Apply Now <ArrowRight size={16} aria-hidden />
+          </a>
+        </nav>
       </div>
     </header>
   );
@@ -218,9 +280,9 @@ function Hero() {
         </div>
       </div>
 
-      {/* Concentric rings */}
-      <div className="hero-rings">
-        <div style={{ position: 'relative', width: '900px', height: '900px' }}>
+      {/* Concentric rings — size from CSS for viewport fit */}
+      <div className="hero-rings" aria-hidden>
+        <div className="hero-rings-inner">
           <div className="ring ring-1" />
           <div className="ring ring-2" />
           <div className="ring ring-3" />
@@ -288,13 +350,28 @@ function VentureIdeasSection() {
   const ref = useRef<HTMLDivElement>(null);
   useFadeUp(ref);
 
+  const isMobileVentureList = useMatchMedia(MOBILE_VENTURE_MQ);
+  const [venturesExpanded, setVenturesExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!isMobileVentureList) setVenturesExpanded(false);
+  }, [isMobileVentureList]);
+
   const categories = Array.from(new Set(VENTURE_IDEAS.map(idea => idea.category)));
+
+  const showMobilePreview =
+    isMobileVentureList && !venturesExpanded && VENTURE_IDEAS.length > MOBILE_VENTURE_PREVIEW_COUNT;
+  const displayedIdeas = showMobilePreview
+    ? VENTURE_IDEAS.slice(0, MOBILE_VENTURE_PREVIEW_COUNT)
+    : VENTURE_IDEAS;
+  const showVentureToggle =
+    isMobileVentureList && VENTURE_IDEAS.length > MOBILE_VENTURE_PREVIEW_COUNT;
 
   return (
     <section className="section" id="venture-ideas" style={{ paddingTop: '0', borderTop: '1px solid var(--color-border)' }}>
       <div className="container">
         <div className="case-studies-layout">
-          <div ref={ref} className="fade-up" style={{ position: 'sticky', top: '8rem' }}>
+          <div ref={ref} className="fade-up venture-intro-sticky">
             <div className="section-eyebrow">
               <div className="section-eyebrow-line" />
               <span className="section-eyebrow-text">25+ Venture Ideas</span>
@@ -315,17 +392,29 @@ function VentureIdeasSection() {
             </div>
           </div>
 
-          <div className="case-studies-list">
-            {VENTURE_IDEAS.map((idea, i) => (
-              <div key={i} className="case-item">
-                <div>
-                  <div className="case-item-title">{idea.title}</div>
+          <div className="case-studies-list-wrap">
+            <div className="case-studies-list">
+              {displayedIdeas.map((idea, i) => (
+                <div key={`${idea.title}-${i}`} className="case-item">
+                  <div>
+                    <div className="case-item-title">{idea.title}</div>
+                  </div>
+                  <div className="case-item-badges">
+                    <span className="category-tag">{idea.category}</span>
+                  </div>
                 </div>
-                <div className="case-item-badges">
-                  <span className="category-tag">{idea.category}</span>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
+            {showVentureToggle && (
+              <button
+                type="button"
+                className="venture-list-toggle"
+                aria-expanded={venturesExpanded}
+                onClick={() => setVenturesExpanded((v) => !v)}
+              >
+                {venturesExpanded ? 'View less' : 'View more'}
+              </button>
+            )}
           </div>
         </div>
       </div>
